@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}RME{% endblock %} - Rekam Medis Elektronik</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">🏥 RME - Rekam Medis Elektronik</div>
+    <nav>
+      <a href="/" class="{{ 'active' if active == 'dashboard' }}">Dashboard</a>
+      <a href="/patients" class="{{ 'active' if active == 'patients' }}">Pasien</a>
+      <a href="/registration" class="{{ 'active' if active == 'registration' }}">Pendaftaran</a>
+      <a href="/queue" class="{{ 'active' if active == 'queue' }}">Antrian</a>
+      <a href="/pharmacy" class="{{ 'active' if active == 'pharmacy' }}">Farmasi</a>
+      <a href="/billing" class="{{ 'active' if active == 'billing' }}">Billing</a>
+    </nav>
+    <div class="user-box">
+      <span id="user-box"></span>
+      <button id="logout-btn" class="secondary">Keluar</button>
+    </div>
+  </div>
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+  <script src="/static/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

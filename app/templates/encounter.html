@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}Rawat Jalan{% endblock %}
+{% block content %}
+<h1>Rawat Jalan &amp; EMR</h1>
+<div id="msg"></div>
+<div class="card" id="encounter-info"></div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Anamnesis</h2>
+    <form id="anamnesis-form">
+      <label>Keluhan Utama</label><input id="a-chief" />
+      <label>Riwayat Penyakit Sekarang</label><input id="a-present" />
+      <label>Riwayat Penyakit Dahulu</label><input id="a-past" />
+      <label>Riwayat Alergi</label><input id="a-allergy" />
+      <button type="submit">Simpan Anamnesis</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Tanda Vital</h2>
+    <form id="vital-form">
+      <div class="form-row">
+        <div><label>TB (cm)</label><input type="number" step="0.1" id="v-height" /></div>
+        <div><label>BB (kg)</label><input type="number" step="0.1" id="v-weight" /></div>
+      </div>
+      <div class="form-row">
+        <div><label>Sistolik</label><input type="number" id="v-sys" /></div>
+        <div><label>Diastolik</label><input type="number" id="v-dia" /></div>
+      </div>
+      <div class="form-row">
+        <div><label>Suhu (C)</label><input type="number" step="0.1" id="v-temp" /></div>
+        <div><label>Nadi</label><input type="number" id="v-pulse" /></div>
+        <div><label>SpO2</label><input type="number" id="v-spo2" /></div>
+      </div>
+      <button type="submit">Simpan Vital Sign</button>
+    </form>
+    <table id="vital-table"></table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>SOAP Note</h2>
+  <form id="soap-form">
+    <label>Subjective</label><input id="s-s" />
+    <label>Objective</label><input id="s-o" />
+    <label>Assessment</label><input id="s-a" />
+    <label>Plan</label><input id="s-p" />
+    <button type="submit">Simpan SOAP</button>
+  </form>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Diagnosis (ICD-10)</h2>
+    <input placeholder="Cari kode/nama ICD-10..." id="icd-search" />
+    <select id="icd-select" size="5"></select>
+    <button id="add-diagnosis" style="margin-top:0.5rem">Tambah Diagnosis</button>
+    <ul id="diagnosis-list"></ul>
+  </div>
+
+  <div class="card">
+    <h2>Resep Obat</h2>
+    <div class="form-row">
+      <div><label>Obat</label><select id="rx-drug"></select></div>
+      <div><label>Jumlah</label><input type="number" id="rx-qty" value="1" /></div>
+    </div>
+    <div class="form-row">
+      <div><label>Dosis</label><input id="rx-dosage" placeholder="misal 500mg" /></div>
+      <div><label>Aturan Pakai</label><input id="rx-freq" placeholder="misal 3x1" /></div>
+    </div>
+    <button id="add-rx-item" type="button">+ Tambah ke Resep</button>
+    <ul id="rx-items"></ul>
+    <button id="submit-rx" type="button" style="margin-top:0.5rem">Kirim Resep ke Farmasi</button>
+  </div>
+</div>
+
+<div class="card">
+  <button id="close-encounter" class="secondary">Tutup Kunjungan</button>
+  <button id="go-billing" class="secondary" onclick="location.href='/billing'">Buat Tagihan</button>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const encounterId = {{ encounter_id }};
+  const msg = document.getElementById("msg");
+  let rxItems = [];
+
+  async function loadEncounter() {
+    const enc = await RME.api(`/api/encounters/${encounterId}`);
+    document.getElementById("encounter-info").innerHTML = `
+      <h2>No. Kunjungan: ${enc.encounter_number}</h2>
+      <p>Tipe: ${enc.encounter_type} | Status: <span class="badge">${enc.status}</span> | Tanggal: ${RME.fmtDate(enc.encounter_date)}</p>
+    `;
+  }
+
+  async function loadVitals() {
+    const vitals = await RME.api(`/api/encounters/${encounterId}/vital-signs`);
+    document.getElementById("vital-table").innerHTML =
+      `<tr><th>Waktu</th><th>TD</th><th>Suhu</th><th>Nadi</th><th>SpO2</th><th>BMI</th></tr>` +
+      vitals
+        .map(
+          (v) => `<tr><td>${RME.fmtDate(v.recorded_at)}</td><td>${v.systolic || "-"}/${v.diastolic || "-"}</td>
+        <td>${v.temperature_c || "-"}</td><td>${v.pulse_rate || "-"}</td><td>${v.spo2 || "-"}</td><td>${v.bmi || "-"}</td></tr>`
+        )
+        .join("");
+  }
+
+  async function loadDiagnoses() {
+    const diagnoses = await RME.api(`/api/encounters/${encounterId}/diagnoses`);
+    document.getElementById("diagnosis-list").innerHTML = diagnoses
+      .map((d) => `<li>${d.diagnosis_type}: ICD-10 #${d.icd10_id}</li>`)
+      .join("");
+  }
+
+  async function loadDrugs() {
+    const drugs = await RME.api("/api/drugs");
+    document.getElementById("rx-drug").innerHTML = drugs
+      .map((d) => `<option value="${d.id}" data-name="${d.name}">${d.name} (stok: ${d.stock_qty})</option>`)
+      .join("");
+  }
+
+  document.getElementById("icd-search").addEventListener("input", async (e) => {
+    const q = e.target.value;
+    if (q.length < 2) return;
+    const results = await RME.api(`/api/icd10?q=${encodeURIComponent(q)}`);
+    document.getElementById("icd-select").innerHTML = results
+      .map((r) => `<option value="${r.id}">${r.code} - ${r.description}</option>`)
+      .join("");
+  });
+
+  document.getElementById("add-diagnosis").addEventListener("click", async () => {
+    const select = document.getElementById("icd-select");
+    if (!select.value) return;
+    try {
+      await RME.api(`/api/encounters/${encounterId}/diagnoses`, {
+        method: "POST",
+        body: JSON.stringify({ icd10_id: parseInt(select.value), diagnosis_type: "primary" }),
+      });
+      loadDiagnoses();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  document.getElementById("add-rx-item").addEventListener("click", () => {
+    const drugSelect = document.getElementById("rx-drug");
+    if (!drugSelect.value) return;
+    rxItems.push({
+      drug_id: parseInt(drugSelect.value),
+      drug_name: drugSelect.selectedOptions[0].dataset.name,
+      quantity: parseInt(document.getElementById("rx-qty").value) || 1,
+      dosage: document.getElementById("rx-dosage").value,
+      frequency: document.getElementById("rx-freq").value,
+    });
+    renderRxItems();
+  });
+
+  function renderRxItems() {
+    document.getElementById("rx-items").innerHTML = rxItems
+      .map((i) => `<li>${i.drug_name} x${i.quantity} - ${i.dosage} ${i.frequency}</li>`)
+      .join("");
+  }
+
+  document.getElementById("submit-rx").addEventListener("click", async () => {
+    if (rxItems.length === 0) return;
+    try {
+      await RME.api(`/api/encounters/${encounterId}/prescriptions`, {
+        method: "POST",
+        body: JSON.stringify({
+          items: rxItems.map((i) => ({
+            drug_id: i.drug_id,
+            quantity: i.quantity,
+            dosage: i.dosage,
+            frequency: i.frequency,
+          })),
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">Resep berhasil dikirim ke farmasi</div>`;
+      rxItems = [];
+      renderRxItems();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  document.getElementById("anamnesis-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await RME.api(`/api/encounters/${encounterId}/anamnesis`, {
+        method: "PUT",
+        body: JSON.stringify({
+          chief_complaint: document.getElementById("a-chief").value,
+          present_illness: document.getElementById("a-present").value,
+          past_history: document.getElementById("a-past").value,
+          allergy_history: document.getElementById("a-allergy").value,
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">Anamnesis tersimpan</div>`;
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  document.getElementById("vital-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await RME.api(`/api/encounters/${encounterId}/vital-signs`, {
+        method: "POST",
+        body: JSON.stringify({
+          height_cm: parseFloat(document.getElementById("v-height").value) || null,
+          weight_kg: parseFloat(document.getElementById("v-weight").value) || null,
+          systolic: parseInt(document.getElementById("v-sys").value) || null,
+          diastolic: parseInt(document.getElementById("v-dia").value) || null,
+          temperature_c: parseFloat(document.getElementById("v-temp").value) || null,
+          pulse_rate: parseInt(document.getElementById("v-pulse").value) || null,
+          spo2: parseInt(document.getElementById("v-spo2").value) || null,
+        }),
+      });
+      loadVitals();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  document.getElementById("soap-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await RME.api(`/api/encounters/${encounterId}/soap`, {
+        method: "POST",
+        body: JSON.stringify({
+          subjective: document.getElementById("s-s").value,
+          objective: document.getElementById("s-o").value,
+          assessment: document.getElementById("s-a").value,
+          plan: document.getElementById("s-p").value,
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">SOAP tersimpan</div>`;
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  document.getElementById("close-encounter").addEventListener("click", async () => {
+    await RME.api(`/api/encounters/${encounterId}/close`, { method: "PUT" });
+    loadEncounter();
+  });
+
+  loadEncounter();
+  loadVitals();
+  loadDiagnoses();
+  loadDrugs();
+</script>
+{% endblock %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Pasien{% endblock %}
+{% block content %}
+<h1>Master Data Pasien</h1>
+<div id="msg"></div>
+
+<div class="card">
+  <h2>Tambah Pasien Baru</h2>
+  <form id="patient-form">
+    <div class="form-row">
+      <div><label>Nama Lengkap</label><input id="p-name" required /></div>
+      <div><label>Jenis Kelamin</label>
+        <select id="p-gender"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>
+      </div>
+      <div><label>Tanggal Lahir</label><input type="date" id="p-birth-date" /></div>
+    </div>
+    <div class="form-row">
+      <div><label>NIK</label><input id="p-nik" /></div>
+      <div><label>No. Telepon</label><input id="p-phone" /></div>
+      <div><label>Jenis Penjamin</label>
+        <select id="p-insurance"><option value="umum">Umum</option><option value="bpjs">BPJS</option><option value="asuransi">Asuransi</option></select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div style="flex:2"><label>Alamat</label><input id="p-address" /></div>
+    </div>
+    <div class="form-row">
+      <div style="flex:2"><label>Riwayat Alergi</label><input id="p-allergies" /></div>
+    </div>
+    <button type="submit">Simpan Pasien</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Daftar Pasien</h2>
+  <input placeholder="Cari nama / MRN / NIK..." id="search-box" />
+  <table>
+    <thead><tr><th>MRN</th><th>Nama</th><th>JK</th><th>Telepon</th><th>Penjamin</th><th></th></tr></thead>
+    <tbody id="patient-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const msg = document.getElementById("msg");
+
+  async function loadPatients(q) {
+    const url = q ? `/api/patients?q=${encodeURIComponent(q)}` : "/api/patients";
+    const patients = await RME.api(url);
+    document.getElementById("patient-rows").innerHTML = patients
+      .map(
+        (p) => `<tr>
+          <td>${p.mrn}</td><td>${p.name}</td><td>${p.gender}</td>
+          <td>${p.phone || "-"}</td><td>${p.insurance_type || "-"}</td>
+          <td><button class="secondary" onclick="location.href='/registration?patient_id=${p.id}'">Daftarkan</button></td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  document.getElementById("search-box").addEventListener("input", (e) => loadPatients(e.target.value));
+
+  document.getElementById("patient-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    msg.innerHTML = "";
+    try {
+      await RME.api("/api/patients", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("p-name").value,
+          gender: document.getElementById("p-gender").value,
+          birth_date: document.getElementById("p-birth-date").value || null,
+          nik: document.getElementById("p-nik").value || null,
+          phone: document.getElementById("p-phone").value || null,
+          insurance_type: document.getElementById("p-insurance").value,
+          address: document.getElementById("p-address").value || null,
+          allergies: document.getElementById("p-allergies").value || null,
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">Pasien berhasil ditambahkan</div>`;
+      document.getElementById("patient-form").reset();
+      loadPatients();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  loadPatients();
+</script>
+{% endblock %}

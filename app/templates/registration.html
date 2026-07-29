@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Pendaftaran{% endblock %}
+{% block content %}
+<h1>Pendaftaran Kunjungan</h1>
+<div id="msg"></div>
+
+<div class="card">
+  <h2>Formulir Pendaftaran</h2>
+  <form id="reg-form">
+    <div class="form-row">
+      <div><label>Pasien</label><select id="r-patient"></select></div>
+      <div><label>Jenis Kunjungan</label>
+        <select id="r-visit-type">
+          <option value="rawat_jalan">Rawat Jalan</option>
+          <option value="igd">IGD</option>
+          <option value="rawat_inap">Rawat Inap</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div><label>Poli</label><select id="r-poli"></select></div>
+      <div><label>Dokter</label><select id="r-doctor"></select></div>
+      <div><label>Sumber</label>
+        <select id="r-source"><option value="offline">Offline</option><option value="online">Online</option></select>
+      </div>
+    </div>
+    <button type="submit">Daftarkan &amp; Ambil Antrian</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Pendaftaran Terbaru</h2>
+  <table>
+    <thead><tr><th>No. Registrasi</th><th>Pasien</th><th>Poli</th><th>Status</th><th></th></tr></thead>
+    <tbody id="reg-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const msg = document.getElementById("msg");
+  const params = new URLSearchParams(location.search);
+
+  async function loadOptions() {
+    const [patients, poli, doctors] = await Promise.all([
+      RME.api("/api/patients"),
+      RME.api("/api/poli"),
+      RME.api("/api/doctors"),
+    ]);
+    document.getElementById("r-patient").innerHTML = patients
+      .map((p) => `<option value="${p.id}">${p.mrn} - ${p.name}</option>`)
+      .join("");
+    document.getElementById("r-poli").innerHTML = poli.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+    document.getElementById("r-doctor").innerHTML = doctors.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+    const preselect = params.get("patient_id");
+    if (preselect) document.getElementById("r-patient").value = preselect;
+  }
+
+  async function loadRegistrations() {
+    const regs = await RME.api("/api/registrations");
+    document.getElementById("reg-rows").innerHTML = regs
+      .map(
+        (r) => `<tr>
+          <td>${r.registration_number}</td>
+          <td>${r.patient ? r.patient.name : "-"}</td>
+          <td>${r.poli ? r.poli.name : "-"}</td>
+          <td><span class="badge ${r.status}">${r.status}</span></td>
+          <td><button class="secondary" onclick="startEncounter(${r.id}, ${r.patient_id}, ${r.doctor_id || "null"}, ${r.poli_id || "null"})">Mulai Periksa</button></td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  async function startEncounter(registrationId, patientId, doctorId, poliId) {
+    try {
+      const encounter = await RME.api("/api/encounters", {
+        method: "POST",
+        body: JSON.stringify({
+          patient_id: patientId,
+          registration_id: registrationId,
+          doctor_id: doctorId,
+          poli_id: poliId,
+          encounter_type: "rawat_jalan",
+        }),
+      });
+      window.location.href = `/encounters/${encounter.id}`;
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  }
+  window.startEncounter = startEncounter;
+
+  document.getElementById("reg-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    msg.innerHTML = "";
+    try {
+      const registration = await RME.api("/api/registrations", {
+        method: "POST",
+        body: JSON.stringify({
+          patient_id: parseInt(document.getElementById("r-patient").value),
+          visit_type: document.getElementById("r-visit-type").value,
+          poli_id: parseInt(document.getElementById("r-poli").value) || null,
+          doctor_id: parseInt(document.getElementById("r-doctor").value) || null,
+          source: document.getElementById("r-source").value,
+        }),
+      });
+      const ticket = await RME.api("/api/queue", {
+        method: "POST",
+        body: JSON.stringify({ registration_id: registration.id, poli_id: registration.poli_id }),
+      });
+      msg.innerHTML = `<div class="msg success">Pendaftaran berhasil. Nomor antrian: <b>${ticket.queue_number}</b></div>`;
+      loadRegistrations();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  loadOptions();
+  loadRegistrations();
+</script>
+{% endblock %}

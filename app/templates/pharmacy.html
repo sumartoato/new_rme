@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Farmasi{% endblock %}
+{% block content %}
+<h1>Farmasi</h1>
+<div id="msg"></div>
+
+<div class="card">
+  <h2>Resep Menunggu Dispensing</h2>
+  <div id="rx-list"></div>
+</div>
+
+<div class="card">
+  <h2>Stok Obat</h2>
+  <label><input type="checkbox" id="low-stock-only" style="width:auto;display:inline-block" /> Tampilkan stok menipis saja</label>
+  <table>
+    <thead><tr><th>Kode</th><th>Nama</th><th>Stok</th><th>Min. Stok</th><th>Harga</th></tr></thead>
+    <tbody id="drug-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const msg = document.getElementById("msg");
+
+  let pendingPrescriptions = [];
+
+  async function loadPending() {
+    pendingPrescriptions = await RME.api("/api/pharmacy/prescriptions/pending");
+    document.getElementById("rx-list").innerHTML = pendingPrescriptions.length
+      ? pendingPrescriptions
+          .map(
+            (p) => `<div class="card" style="margin-bottom:0.5rem">
+              <b>Resep #${p.id}</b> (Encounter #${p.encounter_id}) - status: <span class="badge">${p.status}</span>
+              <ul>${p.items.map((i) => `<li>${i.drug_name} x${i.quantity} - ${i.dosage || ""} ${i.frequency || ""}</li>`).join("")}</ul>
+              <button data-prescription-id="${p.id}" class="dispense-btn">Dispensing</button>
+            </div>`
+          )
+          .join("")
+      : "<p>Tidak ada resep menunggu.</p>";
+
+    document.querySelectorAll(".dispense-btn").forEach((btn) => {
+      btn.addEventListener("click", () => dispense(parseInt(btn.dataset.prescriptionId)));
+    });
+  }
+
+  async function dispense(prescriptionId) {
+    const prescription = pendingPrescriptions.find((p) => p.id === prescriptionId);
+    if (!prescription) return;
+    try {
+      await RME.api("/api/pharmacy/dispense", {
+        method: "POST",
+        body: JSON.stringify({
+          prescription_id: prescriptionId,
+          items: prescription.items.map((i) => ({ prescription_item_id: i.id, quantity_dispensed: i.quantity })),
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">Resep #${prescriptionId} berhasil didispensing</div>`;
+      loadPending();
+      loadDrugs();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  }
+
+  async function loadDrugs() {
+    const lowOnly = document.getElementById("low-stock-only").checked;
+    const url = lowOnly ? "/api/drugs?low_stock=true" : "/api/drugs";
+    const drugs = await RME.api(url);
+    document.getElementById("drug-rows").innerHTML = drugs
+      .map(
+        (d) => `<tr><td>${d.code}</td><td>${d.name}</td><td>${d.stock_qty}</td><td>${d.min_stock}</td><td>${RME.fmtMoney(d.price)}</td></tr>`
+      )
+      .join("");
+  }
+  document.getElementById("low-stock-only").addEventListener("change", loadDrugs);
+
+  loadPending();
+  loadDrugs();
+</script>
+{% endblock %}

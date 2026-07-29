@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Billing{% endblock %}
+{% block content %}
+<h1>Billing &amp; Kasir</h1>
+<div id="msg"></div>
+
+<div class="card">
+  <h2>Buat Tagihan Baru</h2>
+  <div class="form-row">
+    <div><label>Pasien</label><select id="b-patient"></select></div>
+    <div><label>Jenis Penjamin</label>
+      <select id="b-payer"><option value="umum">Umum</option><option value="bpjs">BPJS</option><option value="asuransi">Asuransi</option></select>
+    </div>
+  </div>
+  <h3>Item Tagihan</h3>
+  <div class="form-row">
+    <div><label>Deskripsi</label><input id="item-desc" /></div>
+    <div><label>Kategori</label>
+      <select id="item-category">
+        <option value="konsultasi">Konsultasi</option>
+        <option value="tindakan">Tindakan</option>
+        <option value="obat">Obat</option>
+        <option value="lab">Laboratorium</option>
+        <option value="kamar">Kamar</option>
+      </select>
+    </div>
+    <div><label>Qty</label><input type="number" id="item-qty" value="1" /></div>
+    <div><label>Harga Satuan</label><input type="number" id="item-price" /></div>
+  </div>
+  <button type="button" id="add-item">+ Tambah Item</button>
+  <ul id="item-list"></ul>
+  <button type="button" id="create-invoice" style="margin-top:0.5rem">Buat Invoice</button>
+</div>
+
+<div class="card">
+  <h2>Daftar Invoice</h2>
+  <table>
+    <thead><tr><th>No. Invoice</th><th>Total</th><th>Dibayar</th><th>Status</th><th></th></tr></thead>
+    <tbody id="invoice-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const msg = document.getElementById("msg");
+  let invoiceItems = [];
+
+  async function loadPatients() {
+    const patients = await RME.api("/api/patients");
+    document.getElementById("b-patient").innerHTML = patients
+      .map((p) => `<option value="${p.id}">${p.mrn} - ${p.name}</option>`)
+      .join("");
+  }
+
+  document.getElementById("add-item").addEventListener("click", () => {
+    const desc = document.getElementById("item-desc").value;
+    const price = parseFloat(document.getElementById("item-price").value) || 0;
+    if (!desc || !price) return;
+    invoiceItems.push({
+      description: desc,
+      category: document.getElementById("item-category").value,
+      qty: parseInt(document.getElementById("item-qty").value) || 1,
+      unit_price: price,
+    });
+    renderItems();
+  });
+
+  function renderItems() {
+    document.getElementById("item-list").innerHTML = invoiceItems
+      .map((i) => `<li>${i.description} - ${i.qty} x ${RME.fmtMoney(i.unit_price)}</li>`)
+      .join("");
+  }
+
+  document.getElementById("create-invoice").addEventListener("click", async () => {
+    if (invoiceItems.length === 0) {
+      msg.innerHTML = `<div class="msg error">Tambahkan minimal 1 item tagihan</div>`;
+      return;
+    }
+    try {
+      await RME.api("/api/billing/invoices", {
+        method: "POST",
+        body: JSON.stringify({
+          patient_id: parseInt(document.getElementById("b-patient").value),
+          payer_type: document.getElementById("b-payer").value,
+          items: invoiceItems,
+        }),
+      });
+      msg.innerHTML = `<div class="msg success">Invoice berhasil dibuat</div>`;
+      invoiceItems = [];
+      renderItems();
+      loadInvoices();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  });
+
+  async function loadInvoices() {
+    const invoices = await RME.api("/api/billing/invoices");
+    document.getElementById("invoice-rows").innerHTML = invoices
+      .map(
+        (inv) => `<tr>
+          <td>${inv.invoice_number}</td>
+          <td>${RME.fmtMoney(inv.total_amount)}</td>
+          <td>${RME.fmtMoney(inv.paid_amount)}</td>
+          <td><span class="badge ${inv.status}">${inv.status}</span></td>
+          <td>${inv.status !== "paid" ? `<button class="pay-btn" data-invoice-id="${inv.id}" data-remaining="${inv.total_amount - inv.paid_amount}">Bayar</button>` : ""}</td>
+        </tr>`
+      )
+      .join("");
+    document.querySelectorAll(".pay-btn").forEach((btn) => {
+      btn.addEventListener("click", () => pay(parseInt(btn.dataset.invoiceId), parseFloat(btn.dataset.remaining)));
+    });
+  }
+
+  async function pay(invoiceId, remaining) {
+    const amountStr = prompt(`Jumlah pembayaran (sisa: ${RME.fmtMoney(remaining)})`, remaining);
+    if (!amountStr) return;
+    try {
+      await RME.api(`/api/billing/invoices/${invoiceId}/payments`, {
+        method: "POST",
+        body: JSON.stringify({ amount: parseFloat(amountStr), payment_method: "cash" }),
+      });
+      msg.innerHTML = `<div class="msg success">Pembayaran berhasil</div>`;
+      loadInvoices();
+    } catch (err) {
+      msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  }
+
+  loadPatients();
+  loadInvoices();
+</script>
+{% endblock %}

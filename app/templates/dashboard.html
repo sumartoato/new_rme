@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div id="msg"></div>
+<div class="grid grid-4" id="stats"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  async function load() {
+    try {
+      const s = await RME.api("/api/dashboard/summary");
+      const stats = [
+        ["Total Pasien", s.total_patients],
+        ["Pendaftaran Hari Ini", s.today_registrations],
+        ["Kunjungan Rawat Jalan", s.today_rawat_jalan],
+        ["Pendapatan Hari Ini", RME.fmtMoney(s.today_revenue)],
+        ["Antrian Aktif", s.active_queue],
+        ["Obat Stok Menipis", s.low_stock_drugs],
+        ["Bed Terisi", `${s.occupied_beds} / ${s.total_beds}`],
+        ["BOR (%)", s.bor_percent],
+      ];
+      document.getElementById("stats").innerHTML = stats
+        .map(
+          ([label, value]) => `
+        <div class="card stat">
+          <div class="value">${value}</div>
+          <div class="label">${label}</div>
+        </div>`
+        )
+        .join("");
+    } catch (err) {
+      document.getElementById("msg").innerHTML = `<div class="msg error">${err.message}</div>`;
+    }
+  }
+  load();
+</script>
+{% endblock %}

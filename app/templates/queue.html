@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Antrian{% endblock %}
+{% block content %}
+<h1>Display Antrian</h1>
+<div id="msg"></div>
+<div class="card">
+  <h2>Filter Poli</h2>
+  <select id="poli-filter"></select>
+</div>
+<div class="card">
+  <table>
+    <thead><tr><th>No. Antrian</th><th>Status</th><th>Dipanggil</th><th></th></tr></thead>
+    <tbody id="queue-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  RME.requireAuth();
+  const msg = document.getElementById("msg");
+
+  async function loadPoli() {
+    const poli = await RME.api("/api/poli");
+    document.getElementById("poli-filter").innerHTML =
+      `<option value="">Semua Poli</option>` + poli.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+  }
+
+  async function loadQueue() {
+    const poliId = document.getElementById("poli-filter").value;
+    const url = poliId ? `/api/queue?poli_id=${poliId}` : "/api/queue";
+    const tickets = await RME.api(url);
+    document.getElementById("queue-rows").innerHTML = tickets
+      .map(
+        (t) => `<tr>
+          <td><b>${t.queue_number}</b></td>
+          <td><span class="badge ${t.status}">${t.status}</span></td>
+          <td>${RME.fmtDate(t.called_at)}</td>
+          <td>
+            ${t.status === "waiting" ? `<button onclick="callTicket(${t.id})">Panggil</button>` : ""}
+            ${t.status === "called" ? `<button class="secondary" onclick="finishTicket(${t.id})">Selesai</button>` : ""}
+          </td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  async function callTicket(id) {
+    await RME.api(`/api/queue/${id}/call`, { method: "PUT" });
+    loadQueue();
+  }
+  async function finishTicket(id) {
+    await RME.api(`/api/queue/${id}/done`, { method: "PUT" });
+    loadQueue();
+  }
+  window.callTicket = callTicket;
+  window.finishTicket = finishTicket;
+
+  document.getElementById("poli-filter").addEventListener("change", loadQueue);
+  loadPoli();
+  loadQueue();
+  setInterval(loadQueue, 8000);
+</script>
+{% endblock %}

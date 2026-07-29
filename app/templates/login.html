@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login - RME</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="card login-card">
+      <h2>🏥 Login RME</h2>
+      <div id="msg"></div>
+      <form id="login-form">
+        <label>Username</label>
+        <input type="text" id="username" required autofocus />
+        <label>Password</label>
+        <input type="password" id="password" required />
+        <button type="submit" style="width:100%">Masuk</button>
+      </form>
+      <p style="font-size:0.75rem;color:#6b7280;margin-top:0.75rem">
+        Default admin: <code>admin</code> / <code>admin123</code>
+      </p>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      msg.innerHTML = "";
+      const form = new URLSearchParams();
+      form.set("username", document.getElementById("username").value);
+      form.set("password", document.getElementById("password").value);
+      try {
+        const res = await fetch("/api/auth/login", { method: "POST", body: form });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.detail || "Login gagal");
+        }
+        const data = await res.json();
+        RME.setToken(data.access_token);
+        const me = await RME.api("/api/auth/me");
+        localStorage.setItem("rme_user", JSON.stringify(me));
+        window.location.href = "/";
+      } catch (err) {
+        msg.innerHTML = `<div class="msg error">${err.message}</div>`;
+      }
+    });
+  </script>
+</body>
+</html>
